@@ -1,20 +1,18 @@
 import os
-import sqlite3 
+import sqlite3
+from functools import wraps
 
+from flask import (Flask, render_template, render_template_string,
+                   request, redirect, url_for, session, flash, send_from_directory)
+
+from werkzeug.security import generate_password_hash, check_password_hash
+
+# create DB if not exists
 if not os.path.exists("app.db"):
     conn = sqlite3.connect("app.db")
     conn.close()
 
-import sqlite3
-from functools import wraps
-
-from click import confirm
-from flask import (Flask, render_template, render_template_string,
-                   request, redirect, url_for, session, flash)
-from werkzeug.security import generate_password_hash, check_password_hash
-
-
-from flask import send_from_directory
+app = Flask(__name__)
 
 @app.route('/manifest.json')
 def manifest():
@@ -28,7 +26,7 @@ def sw():
 # App — single instance
 # ──────────────────────────────────────────────
 
-app = Flask(__name__)
+
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production")
 
 DATABASE = "app.db"   # one file, two tables
