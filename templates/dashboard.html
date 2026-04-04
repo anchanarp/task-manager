@@ -982,8 +982,8 @@ body.light .hist-pri-badge.l { color: #166534; }
   transform: translateY(-2px);
   box-shadow: 0 0 12px rgba(239,68,68,0.6);
 }
-
 </style>
+ <link rel="manifest" href="/manifest.json">
 </head>
 <body>
 
@@ -1538,6 +1538,14 @@ function fmtDay(d) {
   render();
   updateHistBadge();
 })();
+
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js")
+    .then(() => console.log("SW registered"));
+}
+
+
 </script>
 </body>
 </html>

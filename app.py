@@ -7,6 +7,17 @@ from flask import (Flask, render_template, render_template_string,
                    request, redirect, url_for, session, flash)
 from werkzeug.security import generate_password_hash, check_password_hash
 
+
+from flask import send_from_directory
+
+@app.route('/manifest.json')
+def manifest():
+    return send_from_directory('.', 'manifest.json')
+
+@app.route('/service-worker.js')
+def sw():
+    return send_from_directory('.', 'service-worker.js')
+
 # ──────────────────────────────────────────────
 # App — single instance
 # ──────────────────────────────────────────────
