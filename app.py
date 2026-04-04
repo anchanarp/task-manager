@@ -1,4 +1,10 @@
 import os
+import sqlite3 
+
+if not os.path.exists("app.db"):
+    conn = sqlite3.connect("app.db")
+    conn.close()
+
 import sqlite3
 from functools import wraps
 
@@ -360,5 +366,5 @@ def clear_done():
 if __name__ == "__main__":
     init_db()
     print("Database initialised — starting Flask...")
-    app.run(debug=True)
+    app.run(host="0.0.0.0", port=10000)
 
