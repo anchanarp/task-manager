@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import calendar
 import json
-import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -12,6 +11,8 @@ from flask import Blueprint, g, jsonify, render_template, request
 
 from app.auth import login_required
 from app.db import (
+    DBConnection,
+    Row,
     VALID_ACTIVITY_ACTIONS,
     VALID_PRIORITIES,
     VALID_RECURRENCES,
@@ -43,7 +44,7 @@ SORT_SQL: dict[str, str] = {
     "priority_low": (
         "t.done ASC, CASE t.priority WHEN 'low' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC, t.id DESC"
     ),
-    "title_asc": "t.done ASC, t.title COLLATE NOCASE ASC, t.id DESC",
+    "title_asc": "t.done ASC, LOWER(t.title) ASC, t.id DESC",
     "board": "t.sort_order ASC, t.id DESC",
 }
 
@@ -132,7 +133,7 @@ def _next_due_date(current_due: str | None, recurrence: str) -> str:
     return date(year, month, day).isoformat()
 
 
-def _validate_category_id(conn: sqlite3.Connection, user_id: int, raw: Any) -> tuple[int | None, str | None]:
+def _validate_category_id(conn: DBConnection, user_id: int, raw: Any) -> tuple[int | None, str | None]:
     if raw is None or raw == "":
         return None, None
     if isinstance(raw, bool) or not isinstance(raw, int):
@@ -149,7 +150,7 @@ def _validate_category_id(conn: sqlite3.Connection, user_id: int, raw: Any) -> t
     return int(row["id"]), None
 
 
-def _sync_task_tags(conn: sqlite3.Connection, user_id: int, task_id: int, raw_tag_ids: Any) -> str | None:
+def _sync_task_tags(conn: DBConnection, user_id: int, task_id: int, raw_tag_ids: Any) -> str | None:
     if not isinstance(raw_tag_ids, list):
         return "tag_ids must be a list of tag IDs."
     valid_ids: list[int] = []
@@ -174,7 +175,7 @@ def _sync_task_tags(conn: sqlite3.Connection, user_id: int, task_id: int, raw_ta
 
 
 def _load_task_extras(
-    conn: sqlite3.Connection,
+    conn: DBConnection,
     task_ids: list[int],
 ) -> tuple[dict[int, list[dict[str, Any]]], dict[int, list[dict[str, Any]]]]:
     if not task_ids:
@@ -209,7 +210,7 @@ def _load_task_extras(
         FROM task_tags tt
         JOIN tags tg ON tg.id = tt.tag_id
         WHERE tt.task_id IN ({placeholders})
-        ORDER BY tg.name COLLATE NOCASE ASC
+        ORDER BY LOWER(tg.name) ASC
         """,
         task_ids,
     ).fetchall()
@@ -224,7 +225,7 @@ def _load_task_extras(
 
 
 def _serialize_task(
-    row: sqlite3.Row,
+    row: Row,
     today_iso: str,
     subtasks: list[dict[str, Any]] | None = None,
     tags: list[dict[str, Any]] | None = None,
@@ -266,7 +267,7 @@ def _serialize_task(
     }
 
 
-def _fetch_task_row(conn: sqlite3.Connection, task_id: int, user_id: int) -> sqlite3.Row | None:
+def _fetch_task_row(conn: DBConnection, task_id: int, user_id: int) -> Row | None:
     return conn.execute(
         """
         SELECT
@@ -282,7 +283,7 @@ def _fetch_task_row(conn: sqlite3.Connection, task_id: int, user_id: int) -> sql
     ).fetchone()
 
 
-def _compute_stats(conn: sqlite3.Connection, user_id: int, today_iso: str) -> dict[str, int]:
+def _compute_stats(conn: DBConnection, user_id: int, today_iso: str) -> dict[str, int]:
     row = conn.execute(
         """
         SELECT
@@ -310,7 +311,7 @@ def _compute_stats(conn: sqlite3.Connection, user_id: int, today_iso: str) -> di
     }
 
 
-def _compute_history_stats(conn: sqlite3.Connection, user_id: int) -> dict[str, int]:
+def _compute_history_stats(conn: DBConnection, user_id: int) -> dict[str, int]:
     stats = {"total": 0}
     for action in VALID_ACTIVITY_ACTIONS:
         stats[action] = 0
@@ -332,7 +333,7 @@ def _compute_history_stats(conn: sqlite3.Connection, user_id: int) -> dict[str, 
     return stats
 
 
-def _serialize_activity(row: sqlite3.Row) -> dict[str, Any]:
+def _serialize_activity(row: Row) -> dict[str, Any]:
     details = None
     if row["details"]:
         try:
@@ -365,7 +366,7 @@ def dashboard():
     categories = [
         dict(r)
         for r in conn.execute(
-            "SELECT id, name, color FROM categories WHERE user_id = ? ORDER BY name COLLATE NOCASE ASC",
+            "SELECT id, name, color FROM categories WHERE user_id = ? ORDER BY LOWER(name) ASC",
             (user_id,),
         ).fetchall()
     ]
@@ -465,7 +466,7 @@ def list_tasks():
     if search:
         escaped = f"%{_escape_like(search)}%"
         clauses.append(
-            "(t.title LIKE ? ESCAPE '\\' COLLATE NOCASE OR COALESCE(t.notes, '') LIKE ? ESCAPE '\\' COLLATE NOCASE)"
+            "(LOWER(t.title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?) ESCAPE '\\')"
         )
         params.extend([escaped, escaped])
 
@@ -555,7 +556,7 @@ def create_task():
     today_iso = _utc_today_iso()
     completed_at = now_iso if done else None
 
-    cur = conn.execute(
+    task_id = conn.insert_returning_id(
         """
         INSERT INTO tasks (
             user_id, title, done, status, priority, due_date,
@@ -563,6 +564,7 @@ def create_task():
             created_at, updated_at, completed_at
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING id
         """,
         (
             user_id, title, done, status_raw, priority, due_date,
@@ -570,7 +572,6 @@ def create_task():
             now_iso, now_iso, completed_at,
         ),
     )
-    task_id = int(cur.lastrowid)
 
     if "tag_ids" in payload:
         tag_err = _sync_task_tags(conn, user_id, task_id, payload["tag_ids"])
@@ -816,13 +817,14 @@ def update_task(task_id: int):
             # Spawn next recurring occurrence automatically on completion
             if new_done == 1 and new_recurrence != "none":
                 next_due = _next_due_date(new_due_date, new_recurrence)
-                cur = conn.execute(
+                spawned_task_id = conn.insert_returning_id(
                     """
                     INSERT INTO tasks (
                         user_id, title, done, status, priority, due_date,
                         category_id, is_favorite, recurrence, notes, created_at, updated_at
                     )
                     VALUES (?, ?, 0, 'todo', ?, ?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
                     """,
                     (
                         user_id, new_title, new_priority, next_due,
@@ -830,7 +832,6 @@ def update_task(task_id: int):
                         now_iso, now_iso,
                     ),
                 )
-                spawned_task_id = int(cur.lastrowid)
                 # Copy tags to spawned task
                 conn.execute(
                     "INSERT INTO task_tags (task_id, tag_id) SELECT ?, tag_id FROM task_tags WHERE task_id = ?",
@@ -961,11 +962,10 @@ def create_subtask(task_id: int):
     if parent is None:
         return jsonify({"error": "Task not found."}), 404
 
-    cur = conn.execute(
-        "INSERT INTO subtasks (task_id, user_id, title) VALUES (?, ?, ?)",
+    sub_id = conn.insert_returning_id(
+        "INSERT INTO subtasks (task_id, user_id, title) VALUES (?, ?, ?) RETURNING id",
         (task_id, user_id, title),
     )
-    sub_id = int(cur.lastrowid)
     conn.commit()
 
     row = conn.execute(
@@ -1071,7 +1071,7 @@ def list_history():
         params.append(action)
 
     if search:
-        clauses.append("task_title LIKE ? ESCAPE '\\' COLLATE NOCASE")
+        clauses.append("LOWER(task_title) LIKE LOWER(?) ESCAPE '\\'")
         params.append(f"%{_escape_like(search)}%")
 
     where_sql = " AND ".join(clauses)

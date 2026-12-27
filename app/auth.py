@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -21,7 +20,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app.db import get_db, seed_default_categories
+from app.db import IntegrityError, get_db, seed_default_categories
 from app.extensions import limiter
 
 bp = Blueprint("auth", __name__)
@@ -139,13 +138,14 @@ def register():
         password_hash = generate_password_hash(password)
         conn = get_db()
         try:
-            cursor = conn.execute(
-                "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+            user_id = conn.insert_returning_id(
+                "INSERT INTO users (username, password_hash) VALUES (?, ?) RETURNING id",
                 (username, password_hash),
             )
-            seed_default_categories(conn, int(cursor.lastrowid))
+            seed_default_categories(conn, user_id)
             conn.commit()
-        except sqlite3.IntegrityError:
+        except IntegrityError:
+            conn.rollback()
             flash("That username is already taken. Please choose another.", "error")
             return render_template("register.html", username=username), 409
 
@@ -172,7 +172,7 @@ def login():
             return render_template("login.html", username=username), 401
 
         row = get_db().execute(
-            "SELECT id, username, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, password_hash FROM users WHERE LOWER(username) = LOWER(?)",
             (username,),
         ).fetchone()
 

@@ -1,15 +1,14 @@
-# Flow — Task Manager (Rebuilt v2)
+# Flow 2.0 — Task Manager
 
-A hardened, responsive, SQLite-backed Flask task manager with dark/light glassmorphism UI and an offline-ready PWA shell.
+A cute pastel pink/lavender (Light) & deep plum (Dark) Flask task manager with dual-backend database support: **PostgreSQL** (`psycopg` v3) for production and **SQLite** for local development.
 
 ## Features
-- **Authentication**: Register, sign in, "Keep me signed in", CSRF-protected `POST /logout`, `scrypt` password hashing, rate limiting, and hardened session cookies.
-- **Tasks**: Create, edit, complete/reopen, delete, clear completed, priority levels (`high`, `medium`, `low`), optional due dates with overdue detection, search, status/priority filtering, and sorting.
-- **Activity History**: Server-persisted per-user timeline (`created`, `updated` with field diffs, `completed`, `reopened`, `deleted`, `cleared_completed`), search, action filters, and clear history.
-- **Design & Accessibility**: Flow dark/light glassmorphism theme (respects system preference + manual toggle), strict CSP (zero inline scripts/styles/handlers), keyboard-accessible controls, and native `<dialog>` modals.
-- **PWA**: Local PNG icons (`any` + `maskable`), web app manifest, offline fallback page, and safe Service Worker (caches public static shell only — never caches private API data).
+- **Authentication:** Register, sign in, "Keep me signed in", CSRF-protected `POST /logout`, `scrypt` password hashing, rate limiting, and hardened session cookies.
+- **Tasks & Productivity:** Overview dashboard, My Tasks (categories, tags, subtasks, recurrence, reminders, favorites, archive), Kanban Board, Calendar, Habit Tracker with streaks, Pomodoro Focus Timer, Notes, Analytics + Daily Mood Tracker, Activity History, and Settings.
+- **Exports:** Formula-safe CSV export and downloadable PDF productivity reports (`reportlab`).
+- **PWA:** Local pastel PNG icons (`any` + `maskable`), manifest, offline fallback page, and safe Service Worker (never caches private `/api/*` data).
 
-## Local Development
+## Local Development (SQLite)
 
 ```bash
 cd task-manager-v2
@@ -20,31 +19,46 @@ cp .env.example .env
 python run.py
 ```
 
-By default, the app starts at `http://127.0.0.1:5000` and initializes `instance/flow.db` automatically (with `WAL` mode and `PRAGMA foreign_keys = ON`).
+When `DATABASE_URL` is unset in `development` / `testing`, the app automatically uses local SQLite at `instance/flow.db` (`WAL` mode + `PRAGMA foreign_keys = ON`).
 
-## Production (Gunicorn)
+## Production Setup (PostgreSQL — Neon + Render Free)
 
-Generate a strong `SECRET_KEY` (minimum 32 characters; required in production):
+Render Free Web Services have **ephemeral local filesystems**, so production **must** use an external persistent PostgreSQL database via `DATABASE_URL`. In `APP_ENV=production`, the app **refuses to start** if `DATABASE_URL` is missing (unless `ALLOW_SQLITE_IN_PRODUCTION=1` is explicitly set for a host with persistent disk storage — **never** enable that on Render Free).
 
-```bash
-python -c "import secrets; print(secrets.token_hex(32))"
-```
+### 1. Create a Fresh Neon PostgreSQL Database
+1. Sign up at https://neon.tech and create a new project (free tier currently includes persistent storage and scales to zero after idle — verify current limits on Neon's pricing page).
+2. Copy the PostgreSQL connection string (`postgresql://...` with `?sslmode=require`).
+3. Do **not** commit or paste the connection string into any file in this repo.
 
-Start with Gunicorn:
+### 2. Configure Your Existing Render Web Service
+- **Branch:** `main` (after merging `flow-v2` via Pull Request)
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `gunicorn -w 1 --threads 4 -b 0.0.0.0:$PORT wsgi:app`
+- **Health Check Path:** `/health`
 
-```bash
-export APP_ENV=production
-export SECRET_KEY="<your-64-char-hex-secret>"
-gunicorn -w 2 -b 0.0.0.0:8000 wsgi:app
-```
+### 3. Required Render Environment Variables
+Set these in **Render Dashboard → Environment**:
+- `APP_ENV` = `production`
+- `PYTHON_VERSION` = `3.12.10`
+- `TRUST_PROXY_COUNT` = `1`
+- `SECRET_KEY` = *(generate with `python3 -c "import secrets; print(secrets.token_hex(32))"`)*
+- `DATABASE_URL` = *(your Neon PostgreSQL connection string; `postgres://` is auto-normalized to `postgresql://` and remote TLS `sslmode=require` is enforced automatically)*
 
-For multi-worker deployments behind a reverse proxy, set `TRUST_PROXY_COUNT=1` and configure a shared `RATELIMIT_STORAGE_URI` (e.g. Redis).
+Schema tables and indexes initialize idempotently on first startup (never drops or resets existing tables).
 
 ## Running Tests
 
+### SQLite Regression & Unit Compatibility Suite
 ```bash
 PYTHONPATH=. pytest -v --cov=app --cov-report=term-missing tests/
 ```
 
-## Original Project & Backups
-The original files in the parent folder remain untouched. Verified read-only backups of the original `app.db` and `users.db` (plus SHA-256 checksums) are stored in `../backups/original_2026-12-27/`.
+### Optional Live PostgreSQL Integration Tests
+Use a **dedicated empty/test PostgreSQL database** (never your production `DATABASE_URL`):
+
+```bash
+TEST_DATABASE_URL="postgresql://<user>:<password>@<test-host>/<test-db>?sslmode=require" \
+  PYTHONPATH=. pytest -v tests/test_phase9_postgres_compat.py
+```
+
+When `TEST_DATABASE_URL` is not set, live PostgreSQL tests skip cleanly.

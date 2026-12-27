@@ -78,6 +78,7 @@ class TestAppFactoryAndConfig:
 
     def test_production_succeeds_with_strong_secret_and_hardened_cookies(self, monkeypatch):
         monkeypatch.setenv("SECRET_KEY", "a" * 64)
+        monkeypatch.setenv("ALLOW_SQLITE_IN_PRODUCTION", "1")
         app = create_app("production")
 
         assert app.config["ENV_NAME"] == "production"
@@ -101,6 +102,7 @@ class TestAppFactoryAndConfig:
     def test_wsgi_loads_with_strong_secret(self, monkeypatch):
         monkeypatch.setenv("SECRET_KEY", "b" * 64)
         monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("ALLOW_SQLITE_IN_PRODUCTION", "1")
         sys.modules.pop("wsgi", None)
 
         wsgi_mod = importlib.import_module("wsgi")
@@ -128,6 +130,7 @@ class TestHeadersAndErrorHandlers:
 
     def test_production_emits_hsts_header(self, monkeypatch):
         monkeypatch.setenv("SECRET_KEY", "c" * 64)
+        monkeypatch.setenv("ALLOW_SQLITE_IN_PRODUCTION", "1")
         app = create_app("production")
         client = app.test_client()
 

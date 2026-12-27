@@ -6,6 +6,7 @@ import os
 import secrets
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INSTANCE_DIR = BASE_DIR / "instance"
@@ -22,6 +23,7 @@ _WEAK_SECRET_VALUES = frozenset({
 })
 
 _MIN_PRODUCTION_SECRET_LENGTH = 32
+_LOCAL_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def validate_secret_key(secret_key: str | None, *, require_strong: bool) -> str:
@@ -56,6 +58,61 @@ def validate_secret_key(secret_key: str | None, *, require_strong: bool) -> str:
     return value
 
 
+def normalize_database_url(raw_url: str | None) -> str | None:
+    """Validate and normalize a PostgreSQL DATABASE_URL without leaking secrets.
+
+    - Returns None when unset or blank.
+    - Accepts `postgres://` (normalizing to `postgresql://`) and `postgresql://`.
+    - Enforces `sslmode=require` on remote hosts when `sslmode` is not specified.
+    - Never includes the raw URL or password in raised error messages.
+    """
+    if raw_url is None:
+        return None
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return None
+
+    parts = urlsplit(cleaned)
+    scheme = parts.scheme.lower()
+    if scheme == "postgres":
+        scheme = "postgresql"
+    if scheme != "postgresql":
+        raise RuntimeError(
+            "DATABASE_URL must use the postgres:// or postgresql:// scheme."
+        )
+    if not parts.hostname:
+        raise RuntimeError(
+            "DATABASE_URL is missing a valid PostgreSQL hostname."
+        )
+
+    query_items = dict(parse_qsl(parts.query, keep_blank_values=True))
+    host_lower = parts.hostname.lower()
+    if host_lower not in _LOCAL_DB_HOSTS and "sslmode" not in query_items:
+        query_items["sslmode"] = "require"
+
+    return urlunsplit((
+        scheme,
+        parts.netloc,
+        parts.path,
+        urlencode(query_items),
+        parts.fragment,
+    ))
+
+
+def redact_database_url(url: str | None) -> str:
+    """Return a safe redacted representation of a database URL for logs."""
+    if not url:
+        return "<unset>"
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or "<unknown-host>"
+        port = f":{parts.port}" if parts.port else ""
+        path = parts.path or ""
+        return f"{parts.scheme}://***@{host}{port}{path}"
+    except Exception:
+        return "<redacted-database-url>"
+
+
 class BaseConfig:
     """Shared defaults hardened for security and clean local operation."""
 
@@ -65,7 +122,15 @@ class BaseConfig:
 
     SECRET_KEY: str | None = os.environ.get("SECRET_KEY")
 
-    # Always resolve the SQLite path absolutely inside instance/
+    # Optional PostgreSQL connection string (used in production when set).
+    DATABASE_URL: str | None = None
+    DB_BACKEND: str = "sqlite"
+
+    # Explicit opt-in required to allow SQLite when APP_ENV=production.
+    # Never enable this on ephemeral filesystems such as Render Free.
+    ALLOW_SQLITE_IN_PRODUCTION: bool = False
+
+    # Always resolve the local SQLite path absolutely inside instance/
     DATABASE_PATH = str(
         Path(os.environ.get("DATABASE_PATH", INSTANCE_DIR / "flow.db")).resolve()
     )
@@ -138,7 +203,7 @@ class TestingConfig(BaseConfig):
 
 
 class ProductionConfig(BaseConfig):
-    """Production configuration requiring strong secrets and HTTPS cookies."""
+    """Production configuration requiring strong secrets, HTTPS cookies, and PostgreSQL."""
 
     ENV_NAME = "production"
     DEBUG = False
@@ -146,6 +211,7 @@ class ProductionConfig(BaseConfig):
     SESSION_COOKIE_SECURE = True
     WTF_CSRF_SSL_STRICT = True
     ENABLE_HSTS = True
+    ALLOW_SQLITE_IN_PRODUCTION = False
 
 
 CONFIG_MAP: dict[str, type[BaseConfig]] = {

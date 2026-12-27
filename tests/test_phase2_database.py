@@ -59,6 +59,7 @@ class TestDatabaseInitialization:
         fresh_db = tmp_path / "prod_fresh.db"
         monkeypatch.setenv("APP_ENV", "production")
         monkeypatch.setenv("SECRET_KEY", "x" * 64)
+        monkeypatch.setenv("ALLOW_SQLITE_IN_PRODUCTION", "1")
         monkeypatch.setenv("DATABASE_PATH", str(fresh_db))
         sys.modules.pop("wsgi", None)
 

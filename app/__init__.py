@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app import auth, db, tasks, workspace
-from app.config import get_config_class, validate_secret_key
+from app.config import get_config_class, normalize_database_url, validate_secret_key
 from app.extensions import csrf, limiter
 
 
@@ -110,12 +110,11 @@ def _register_core_routes(app: Flask) -> None:
     @app.route("/manifest.json")
     @limiter.exempt
     def manifest() -> Response:
-        resp = send_from_directory(
+        return send_from_directory(
             app.static_folder,
             "manifest.json",
             mimetype="application/manifest+json",
         )
-        return resp
 
     @app.route("/sw.js")
     @limiter.exempt
@@ -148,8 +147,7 @@ def create_app(
     if test_config:
         app.config.update(test_config)
 
-    # Re-read env overrides at factory invocation time so tests and deployments
-    # that mutate os.environ after importing app.config are respected.
+    # Re-read SECRET_KEY at factory invocation time so env overrides apply cleanly.
     explicit_secret = (
         test_config["SECRET_KEY"]
         if test_config and "SECRET_KEY" in test_config
@@ -161,15 +159,45 @@ def create_app(
         require_strong=require_strong,
     )
 
-    if not (test_config and "DATABASE_PATH" in test_config) and os.environ.get("DATABASE_PATH"):
-        app.config["DATABASE_PATH"] = os.environ["DATABASE_PATH"]
+    # Re-read DATABASE_URL and explicit SQLite-in-production opt-in.
+    raw_database_url = (
+        test_config["DATABASE_URL"]
+        if test_config and "DATABASE_URL" in test_config
+        else os.environ.get("DATABASE_URL")
+    )
+    normalized_db_url = normalize_database_url(raw_database_url)
+    app.config["DATABASE_URL"] = normalized_db_url
 
-    # Ensure instance directory exists for the database file.
-    db_path = Path(app.config["DATABASE_PATH"])
-    if not db_path.is_absolute():
-        raise RuntimeError("DATABASE_PATH must be an absolute path.")
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    allow_sqlite_prod = (
+        bool(test_config["ALLOW_SQLITE_IN_PRODUCTION"])
+        if test_config and "ALLOW_SQLITE_IN_PRODUCTION" in test_config
+        else os.environ.get("ALLOW_SQLITE_IN_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
+    )
+    app.config["ALLOW_SQLITE_IN_PRODUCTION"] = allow_sqlite_prod
+
+    if normalized_db_url:
+        app.config["DB_BACKEND"] = "postgresql"
+    else:
+        if require_strong and not allow_sqlite_prod:
+            raise RuntimeError(
+                "DATABASE_URL environment variable is required in production. "
+                "Configure a persistent PostgreSQL DATABASE_URL (e.g. Neon PostgreSQL) "
+                "or set ALLOW_SQLITE_IN_PRODUCTION=1 only when using persistent disk storage."
+            )
+        app.config["DB_BACKEND"] = "sqlite"
+
+        if not (test_config and "DATABASE_PATH" in test_config) and os.environ.get("DATABASE_PATH"):
+            app.config["DATABASE_PATH"] = os.environ["DATABASE_PATH"]
+
+        db_path = Path(app.config["DATABASE_PATH"])
+        if not db_path.is_absolute():
+            raise RuntimeError("DATABASE_PATH must be an absolute path.")
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+
+    # Re-read TRUST_PROXY_COUNT if passed via env after module import.
+    if not (test_config and "TRUST_PROXY_COUNT" in test_config) and os.environ.get("TRUST_PROXY_COUNT"):
+        app.config["TRUST_PROXY_COUNT"] = int(os.environ["TRUST_PROXY_COUNT"])
 
     # Optionally trust reverse proxy headers (X-Forwarded-For / Proto / Host).
     proxy_count = int(app.config.get("TRUST_PROXY_COUNT", 0))
@@ -182,7 +210,7 @@ def create_app(
             x_prefix=proxy_count,
         )
 
-    # Initialize database (WAL, foreign keys, idempotent schema creation).
+    # Initialize database (PostgreSQL or local SQLite; idempotent schema setup).
     db.init_app(app)
 
     # Initialize extensions.

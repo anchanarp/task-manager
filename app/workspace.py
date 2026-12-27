@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import csv
 import io
-import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -18,10 +17,12 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.auth import login_required
 from app.db import (
+    IntegrityError,
     VALID_FOCUS_MODES,
     VALID_MOODS,
     VALID_PASTEL_COLORS,
     VALID_THEMES,
+    date_prefix_sql,
     get_db,
     seed_default_categories,
 )
@@ -84,7 +85,7 @@ def list_categories():
         LEFT JOIN tasks t ON t.category_id = c.id AND t.user_id = c.user_id
         WHERE c.user_id = ?
         GROUP BY c.id
-        ORDER BY c.name COLLATE NOCASE ASC
+        ORDER BY LOWER(c.name) ASC
         """,
         (user_id,),
     ).fetchall()
@@ -108,17 +109,18 @@ def create_category():
     conn = get_db()
     user_id = g.user["id"]
     try:
-        cur = conn.execute(
-            "INSERT INTO categories (user_id, name, color) VALUES (?, ?, ?)",
+        cat_id = conn.insert_returning_id(
+            "INSERT INTO categories (user_id, name, color) VALUES (?, ?, ?) RETURNING id",
             (user_id, name, color),
         )
         conn.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
+        conn.rollback()
         return jsonify({"error": "A category with that name already exists."}), 409
 
     row = conn.execute(
         "SELECT id, name, color, created_at FROM categories WHERE id = ?",
-        (cur.lastrowid,),
+        (cat_id,),
     ).fetchone()
     return jsonify({"category": dict(row)}), 201
 
@@ -143,7 +145,7 @@ def delete_category(category_id: int):
 @login_required
 def list_tags():
     rows = get_db().execute(
-        "SELECT id, name, color, created_at FROM tags WHERE user_id = ? ORDER BY name COLLATE NOCASE ASC",
+        "SELECT id, name, color, created_at FROM tags WHERE user_id = ? ORDER BY LOWER(name) ASC",
         (g.user["id"],),
     ).fetchall()
     return jsonify({"tags": [dict(r) for r in rows]}), 200
@@ -165,17 +167,18 @@ def create_tag():
 
     conn = get_db()
     try:
-        cur = conn.execute(
-            "INSERT INTO tags (user_id, name, color) VALUES (?, ?, ?)",
+        tag_id = conn.insert_returning_id(
+            "INSERT INTO tags (user_id, name, color) VALUES (?, ?, ?) RETURNING id",
             (g.user["id"], name, color),
         )
         conn.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
+        conn.rollback()
         return jsonify({"error": "A tag with that name already exists."}), 409
 
     row = conn.execute(
         "SELECT id, name, color, created_at FROM tags WHERE id = ?",
-        (cur.lastrowid,),
+        (tag_id,),
     ).fetchone()
     return jsonify({"tag": dict(row)}), 201
 
@@ -249,14 +252,14 @@ def create_habit():
         return jsonify({"error": "Invalid pastel color."}), 400
 
     conn = get_db()
-    cur = conn.execute(
-        "INSERT INTO habits (user_id, title, color) VALUES (?, ?, ?)",
+    habit_id = conn.insert_returning_id(
+        "INSERT INTO habits (user_id, title, color) VALUES (?, ?, ?) RETURNING id",
         (g.user["id"], title, color),
     )
     conn.commit()
     return jsonify({
         "habit": {
-            "id": int(cur.lastrowid),
+            "id": habit_id,
             "title": title,
             "color": color,
             "done_today": False,
@@ -358,11 +361,12 @@ def list_focus_sessions():
         (user_id,),
     ).fetchall()
 
+    started_day = date_prefix_sql("started_at")
     stats_row = conn.execute(
-        """
+        f"""
         SELECT
-            COALESCE(SUM(CASE WHEN mode = 'focus' AND substr(started_at, 1, 10) = ? THEN duration_minutes ELSE 0 END), 0) AS today_minutes,
-            COALESCE(SUM(CASE WHEN mode = 'focus' AND substr(started_at, 1, 10) >= ? THEN duration_minutes ELSE 0 END), 0) AS week_minutes,
+            COALESCE(SUM(CASE WHEN mode = 'focus' AND {started_day} = ? THEN duration_minutes ELSE 0 END), 0) AS today_minutes,
+            COALESCE(SUM(CASE WHEN mode = 'focus' AND {started_day} >= ? THEN duration_minutes ELSE 0 END), 0) AS week_minutes,
             COALESCE(SUM(CASE WHEN mode = 'focus' THEN 1 ELSE 0 END), 0) AS total_sessions
         FROM focus_sessions
         WHERE user_id = ? AND completed = 1
@@ -408,15 +412,16 @@ def create_focus_session():
             return jsonify({"error": "Task not found."}), 404
 
     now_iso = _utc_now_iso()
-    cur = conn.execute(
+    session_id = conn.insert_returning_id(
         """
         INSERT INTO focus_sessions (user_id, task_id, mode, duration_minutes, completed, started_at, completed_at)
         VALUES (?, ?, ?, ?, 1, ?, ?)
+        RETURNING id
         """,
         (user_id, task_id, mode, duration, now_iso, now_iso),
     )
     conn.commit()
-    return jsonify({"id": int(cur.lastrowid), "mode": mode, "duration_minutes": duration}), 201
+    return jsonify({"id": session_id, "mode": mode, "duration_minutes": duration}), 201
 
 
 # ── Notes API ────────────────────────────────────────────
@@ -430,7 +435,7 @@ def list_notes():
     params: list[Any] = [user_id]
     if search:
         esc = f"%{_escape_like(search)}%"
-        clauses.append("(n.title LIKE ? ESCAPE '\\' COLLATE NOCASE OR n.content LIKE ? ESCAPE '\\' COLLATE NOCASE)")
+        clauses.append("(LOWER(n.title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(n.content) LIKE LOWER(?) ESCAPE '\\')")
         params.extend([esc, esc])
 
     rows = get_db().execute(
@@ -474,17 +479,18 @@ def create_note():
     conn = get_db()
     user_id = g.user["id"]
     now_iso = _utc_now_iso()
-    cur = conn.execute(
+    note_id = conn.insert_returning_id(
         """
         INSERT INTO notes (user_id, title, content, color, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?)
+        RETURNING id
         """,
         (user_id, title, content, color, now_iso, now_iso),
     )
     conn.commit()
     row = conn.execute(
         "SELECT id, title, content, color, is_pinned, is_favorite, created_at, updated_at FROM notes WHERE id = ?",
-        (cur.lastrowid,),
+        (note_id,),
     ).fetchone()
     note = dict(row)
     note["is_pinned"] = bool(note["is_pinned"])
@@ -754,23 +760,25 @@ def get_analytics():
     week_days = [monday + timedelta(days=i) for i in range(7)]
     week_labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
+    completed_day = date_prefix_sql("completed_at")
     completed_rows = conn.execute(
-        """
-        SELECT substr(completed_at, 1, 10) AS day, COUNT(*) AS cnt
+        f"""
+        SELECT {completed_day} AS day, COUNT(*) AS cnt
         FROM tasks
-        WHERE user_id = ? AND completed_at IS NOT NULL AND substr(completed_at, 1, 10) >= ?
-        GROUP BY day
+        WHERE user_id = ? AND completed_at IS NOT NULL AND {completed_day} >= ?
+        GROUP BY {completed_day}
         """,
         (user_id, monday.isoformat()),
     ).fetchall()
     completed_by_day = {r["day"]: int(r["cnt"]) for r in completed_rows}
 
+    started_day = date_prefix_sql("started_at")
     focus_rows = conn.execute(
-        """
-        SELECT substr(started_at, 1, 10) AS day, SUM(duration_minutes) AS mins
+        f"""
+        SELECT {started_day} AS day, SUM(duration_minutes) AS mins
         FROM focus_sessions
-        WHERE user_id = ? AND mode = 'focus' AND completed = 1 AND substr(started_at, 1, 10) >= ?
-        GROUP BY day
+        WHERE user_id = ? AND mode = 'focus' AND completed = 1 AND {started_day} >= ?
+        GROUP BY {started_day}
         """,
         (user_id, monday.isoformat()),
     ).fetchall()
@@ -851,7 +859,7 @@ def global_search():
         SELECT id, title, status, priority, due_date, done
         FROM tasks
         WHERE user_id = ? AND is_archived = 0
-          AND (title LIKE ? ESCAPE '\\' COLLATE NOCASE OR COALESCE(notes, '') LIKE ? ESCAPE '\\' COLLATE NOCASE)
+          AND (LOWER(title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(COALESCE(notes, '')) LIKE LOWER(?) ESCAPE '\\')
         ORDER BY done ASC, id DESC
         LIMIT 8
         """,
@@ -862,7 +870,7 @@ def global_search():
         """
         SELECT id, title, color
         FROM notes
-        WHERE user_id = ? AND (title LIKE ? ESCAPE '\\' COLLATE NOCASE OR content LIKE ? ESCAPE '\\' COLLATE NOCASE)
+        WHERE user_id = ? AND (LOWER(title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(content) LIKE LOWER(?) ESCAPE '\\')
         ORDER BY updated_at DESC
         LIMIT 6
         """,
@@ -870,12 +878,12 @@ def global_search():
     ).fetchall()
 
     habits = conn.execute(
-        "SELECT id, title, color FROM habits WHERE user_id = ? AND is_archived = 0 AND title LIKE ? ESCAPE '\\' COLLATE NOCASE LIMIT 5",
+        "SELECT id, title, color FROM habits WHERE user_id = ? AND is_archived = 0 AND LOWER(title) LIKE LOWER(?) ESCAPE '\\' LIMIT 5",
         (user_id, esc),
     ).fetchall()
 
     tags = conn.execute(
-        "SELECT id, name, color FROM tags WHERE user_id = ? AND name LIKE ? ESCAPE '\\' COLLATE NOCASE LIMIT 5",
+        "SELECT id, name, color FROM tags WHERE user_id = ? AND LOWER(name) LIKE LOWER(?) ESCAPE '\\' LIMIT 5",
         (user_id, esc),
     ).fetchall()
 

@@ -141,6 +141,7 @@ class TestEndToEndSecurityAndIsolation:
             "production",
             {
                 "DATABASE_PATH": str(tmp_path / "prod.db"),
+                "ALLOW_SQLITE_IN_PRODUCTION": True,
                 "TRUST_PROXY_COUNT": 1,
                 "RATELIMIT_ENABLED": False,
             },
