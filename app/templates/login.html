@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Sign In — Flow 2.0{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}"/>
+{% endblock %}
+{% block content %}
+<div class="auth-topbar">
+  <button type="button" class="theme-btn" id="themeToggle" aria-label="Switch theme">
+    <span class="icon-to-light" aria-hidden="true">
+      <svg class="icon" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='icons/lucide-sprite.svg') }}#i-sun"/></svg>
+    </span>
+    <span class="icon-to-dark" aria-hidden="true">
+      <svg class="icon" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='icons/lucide-sprite.svg') }}#i-moon"/></svg>
+    </span>
+  </button>
+</div>
+
+<main class="auth-shell">
+  {% with messages = get_flashed_messages(with_categories=True) %}
+    {% if messages %}
+      <div class="flash-stack" aria-live="polite">
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+            {{ message }}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <section class="auth-card" aria-labelledby="login-heading">
+    <img class="auth-mascot" src="{{ url_for('static', filename='images/sidebar_cat.png') }}" alt="Cute sleeping cat with pink headphones on pastel books"/>
+
+    <div class="auth-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='icons/lucide-sprite.svg') }}#i-check-square"/></svg>
+      </span>
+      <span class="brand-name">Flow <span class="brand-version">2.0</span></span>
+    </div>
+
+    <h1 id="login-heading" class="auth-title">Welcome back</h1>
+    <p class="auth-subtitle">Sign in to your cozy productivity workspace.</p>
+
+    <form method="POST" action="{{ url_for('auth.login') }}" class="auth-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+      <div class="field">
+        <label for="username">Username</label>
+        <input
+          id="username"
+          name="username"
+          type="text"
+          value="{{ username | default('') }}"
+          autocomplete="username"
+          minlength="3"
+          maxlength="32"
+          placeholder="your_username"
+          data-error="username-error"
+          required
+          autofocus
+        />
+        <span id="username-error" class="error-msg">Error: Enter your username (3–32 characters).</span>
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          maxlength="128"
+          placeholder="Enter your password"
+          data-error="password-error"
+          required
+        />
+        <span id="password-error" class="error-msg">Error: Enter your password.</span>
+      </div>
+
+      <div class="checkbox-row">
+        <input id="remember" name="remember" type="checkbox"/>
+        <label for="remember">Keep me signed in</label>
+      </div>
+
+      <button type="submit" class="btn-primary auth-submit">Sign In</button>
+    </form>
+
+    <p class="auth-footer">
+      Don't have an account? <a href="{{ url_for('auth.register') }}">Create one</a>
+    </p>
+  </section>
+</main>
+{% endblock %}

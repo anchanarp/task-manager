@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Create Account — Flow 2.0{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}"/>
+{% endblock %}
+{% block content %}
+<div class="auth-topbar">
+  <button type="button" class="theme-btn" id="themeToggle" aria-label="Switch theme">
+    <span class="icon-to-light" aria-hidden="true">
+      <svg class="icon" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='icons/lucide-sprite.svg') }}#i-sun"/></svg>
+    </span>
+    <span class="icon-to-dark" aria-hidden="true">
+      <svg class="icon" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='icons/lucide-sprite.svg') }}#i-moon"/></svg>
+    </span>
+  </button>
+</div>
+
+<main class="auth-shell">
+  {% with messages = get_flashed_messages(with_categories=True) %}
+    {% if messages %}
+      <div class="flash-stack" aria-live="polite">
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+            {{ message }}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <section class="auth-card" aria-labelledby="register-heading">
+    <img class="auth-mascot" src="{{ url_for('static', filename='images/focus_cat.png') }}" alt="Cute smiling white cat with pastel pink headphones"/>
+
+    <div class="auth-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='icons/lucide-sprite.svg') }}#i-check-square"/></svg>
+      </span>
+      <span class="brand-name">Flow <span class="brand-version">2.0</span></span>
+    </div>
+
+    <h1 id="register-heading" class="auth-title">Create account</h1>
+    <p class="auth-subtitle">Start organizing tasks, habits, and focus sessions.</p>
+
+    <form method="POST" action="{{ url_for('auth.register') }}" class="auth-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+      <div class="field">
+        <label for="username">Username</label>
+        <span id="username-hint" class="field-hint">3–32 characters: letters, numbers, underscores, dots, or hyphens.</span>
+        <input
+          id="username"
+          name="username"
+          type="text"
+          value="{{ username | default('') }}"
+          autocomplete="username"
+          pattern="[A-Za-z0-9_.\-]{3,32}"
+          minlength="3"
+          maxlength="32"
+          placeholder="choose_a_username"
+          aria-describedby="username-hint"
+          data-error="username-error"
+          required
+          autofocus
+        />
+        <span id="username-error" class="error-msg">Error: Use 3–32 letters, numbers, underscores, dots, or hyphens.</span>
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <span id="password-hint" class="field-hint">8–128 characters.</span>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="new-password"
+          minlength="8"
+          maxlength="128"
+          placeholder="Create a strong password"
+          aria-describedby="password-hint"
+          data-error="password-error"
+          required
+        />
+        <span id="password-error" class="error-msg">Error: Password must be between 8 and 128 characters.</span>
+      </div>
+
+      <div class="field">
+        <label for="confirm">Confirm password</label>
+        <input
+          id="confirm"
+          name="confirm"
+          type="password"
+          autocomplete="new-password"
+          minlength="8"
+          maxlength="128"
+          placeholder="Repeat your password"
+          data-error="confirm-error"
+          required
+        />
+        <span id="confirm-error" class="error-msg">Error: Please repeat your password.</span>
+      </div>
+
+      <button type="submit" class="btn-primary auth-submit">Create Account</button>
+    </form>
+
+    <p class="auth-footer">
+      Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a>
+    </p>
+  </section>
+</main>
+{% endblock %}

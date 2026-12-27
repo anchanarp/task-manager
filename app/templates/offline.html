@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Offline — Flow 2.0{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}"/>
+{% endblock %}
+{% block content %}
+<main class="auth-shell">
+  <section class="auth-card" aria-labelledby="offline-heading">
+    <img class="auth-mascot" src="{{ url_for('static', filename='images/empty_cat.png') }}" alt="Sleeping cat on a soft lavender pillow"/>
+    <h1 id="offline-heading" class="auth-title">You're offline</h1>
+    <p class="auth-subtitle">Check your connection and retry to sync your Flow 2.0 workspace.</p>
+    <a href="/tasks" class="btn-primary auth-submit">Retry connection</a>
+  </section>
+</main>
+{% endblock %}

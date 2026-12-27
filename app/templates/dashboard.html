@@ -1,0 +1,938 @@
+{% extends "base.html" %}
+{% set sprite = url_for('static', filename='icons/lucide-sprite.svg') %}
+{% block title %}Flow 2.0 — Productivity Dashboard{% endblock %}
+{% block animations_attr %}{{ 'on' if prefs.animations_enabled else 'off' }}{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}"/>
+{% endblock %}
+{% block content %}
+<div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+<div
+  class="app-shell"
+  id="appShell"
+  data-username="{{ user['username'] }}"
+  data-sprite="{{ sprite }}"
+  data-empty-cat="{{ url_for('static', filename='images/empty_cat.png') }}"
+  data-focus-minutes="{{ prefs.focus_minutes }}"
+  data-short-break="{{ prefs.short_break_minutes }}"
+  data-long-break="{{ prefs.long_break_minutes }}"
+  data-quote-enabled="{{ 1 if prefs.daily_quote_enabled else 0 }}"
+  data-animations-enabled="{{ 1 if prefs.animations_enabled else 0 }}"
+  data-pref-theme="{{ prefs.theme }}"
+>
+  <!-- ── Left Sidebar ── -->
+  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+    <div class="sidebar-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon icon-lg" viewBox="0 0 24 24"><use href="{{ sprite }}#i-check-square"/></svg>
+      </span>
+      <div>
+        <div class="brand-title">Flow <span>2.0</span></div>
+        <div class="brand-tagline">Task Manager</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav" id="sidebarNav">
+      <button type="button" class="sidebar-link" data-view="overview" aria-current="page">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-home"/></svg>
+        Overview
+      </button>
+      <button type="button" class="sidebar-link" data-view="tasks">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-list-todo"/></svg>
+        My Tasks
+        <span class="sidebar-badge" id="navActiveBadge">{{ stats.active }}</span>
+      </button>
+      <button type="button" class="sidebar-link" data-view="board">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-kanban"/></svg>
+        Board
+      </button>
+      <button type="button" class="sidebar-link" data-view="calendar">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-calendar"/></svg>
+        Calendar
+      </button>
+      <button type="button" class="sidebar-link" data-view="habits">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-leaf"/></svg>
+        Habits
+      </button>
+      <button type="button" class="sidebar-link" data-view="focus">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-timer"/></svg>
+        Focus
+      </button>
+      <button type="button" class="sidebar-link" data-view="analytics">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-bar-chart"/></svg>
+        Analytics
+      </button>
+      <button type="button" class="sidebar-link" data-view="notes">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-sticky-note"/></svg>
+        Notes
+      </button>
+      <button type="button" class="sidebar-link" data-view="history">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-history"/></svg>
+        History
+        <span class="sidebar-badge" id="histBadge">{{ history_count }}</span>
+      </button>
+      <button type="button" class="sidebar-link" data-view="settings">
+        <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-settings"/></svg>
+        Settings
+      </button>
+    </nav>
+
+    <div class="sidebar-mascot">
+      <img src="{{ url_for('static', filename='images/sidebar_cat.png') }}" alt="Sleeping white cat with pink headphones on pastel books"/>
+    </div>
+  </aside>
+
+  <!-- ── Workspace ── -->
+  <div class="workspace">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="menu-btn" id="menuBtn" aria-label="Open navigation menu" aria-expanded="false">
+          <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-menu"/></svg>
+        </button>
+        <button type="button" class="global-search-trigger" id="globalSearchTrigger" aria-label="Search tasks, notes, or tags">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-search"/></svg>
+          <span>Search tasks, notes, or tags...</span>
+          <span class="kbd">⌘K</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="popover-wrap">
+          <button type="button" class="icon-circle-btn" id="remindersBtn" aria-label="Smart reminders" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-bell"/></svg>
+            <span class="notif-dot" id="notifDot" hidden></span>
+          </button>
+          <div class="dropdown-panel" id="remindersPanel" hidden>
+            <div class="dropdown-title">Smart Reminders</div>
+            <div class="dropdown-list" id="remindersList"></div>
+          </div>
+        </div>
+
+        <button type="button" class="theme-btn" id="themeToggle" aria-label="Switch theme">
+          <span class="icon-to-light" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-sun"/></svg>
+          </span>
+          <span class="icon-to-dark" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-moon"/></svg>
+          </span>
+        </button>
+
+        <div class="popover-wrap">
+          <button type="button" class="user-menu-btn" id="userMenuBtn" aria-expanded="false">
+            <img class="user-avatar" src="{{ url_for('static', filename='images/avatar_default.png') }}" alt=""/>
+            <span class="user-name-label">@{{ user["username"] }}</span>
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-chevron-down"/></svg>
+          </button>
+          <div class="dropdown-panel" id="userMenuPanel" hidden>
+            <div class="dropdown-title">Signed in as @{{ user["username"] }}</div>
+            <button type="button" class="dropdown-action" id="menuGoSettings">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-settings"/></svg>
+              Settings
+            </button>
+            <a class="dropdown-action" href="/api/export/pdf">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-download"/></svg>
+              Export PDF Report
+            </a>
+            <form method="POST" action="{{ url_for('auth.logout') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <button type="submit" class="dropdown-action danger">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-logout"/></svg>
+                Log out
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    {% with messages = get_flashed_messages(with_categories=True) %}
+      {% if messages %}
+        <div class="flash-stack" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="flash flash-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+              {{ message }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <main id="mainContent">
+      <!-- ════════════ 1. OVERVIEW ════════════ -->
+      <section class="view-pane" id="view-overview" aria-label="Overview dashboard">
+        <div class="overview-grid">
+          <div class="overview-main">
+            <!-- Greeting Hero -->
+            <div class="hero-banner">
+              <div class="hero-copy">
+                <h1 class="hero-greeting" id="heroGreeting">Hello, {{ user["username"] }}!</h1>
+                <p class="hero-sub" id="heroSub">You have {{ stats.active }} active task(s). Let's make today cozy and productive!</p>
+              </div>
+              <div class="hero-art">
+                <img src="{{ url_for('static', filename='images/hero_girl.png') }}" alt="Cute girl wearing pink headphones with a laptop and sleeping cat"/>
+              </div>
+            </div>
+
+            <!-- 4 KPI Cards -->
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <span class="kpi-icon kpi-pink" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-check-square"/></svg>
+                </span>
+                <div>
+                  <div class="kpi-label">Total Tasks</div>
+                  <div class="kpi-value" id="stTotal">{{ stats.total }}</div>
+                </div>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-icon kpi-mint" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-check-square"/></svg>
+                </span>
+                <div>
+                  <div class="kpi-label">Completed</div>
+                  <div class="kpi-value" id="stDone">{{ stats.done }}</div>
+                </div>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-icon kpi-sky" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-clock"/></svg>
+                </span>
+                <div>
+                  <div class="kpi-label">Active</div>
+                  <div class="kpi-value" id="stActive">{{ stats.active }}</div>
+                </div>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-icon kpi-danger" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-alert"/></svg>
+                </span>
+                <div>
+                  <div class="kpi-label">Overdue</div>
+                  <div class="kpi-value" id="stOverdue">{{ stats.overdue }}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Overall Progress -->
+            <div class="card progress-card">
+              <div class="progress-row">
+                <label class="progress-label" for="progressBar">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-target"/></svg>
+                  Overall Progress
+                </label>
+                <progress class="progress-bar" id="progressBar" max="100" value="{{ stats.completion_rate }}">{{ stats.completion_rate }}%</progress>
+                <span class="progress-pct" id="progressPct">{{ stats.completion_rate }}%</span>
+              </div>
+            </div>
+
+            <!-- Quick Add Task -->
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-plus"/></svg>
+                  Quick Add Task
+                </h2>
+              </div>
+              <form id="quickAddForm" class="quick-add-form">
+                <label for="quickTaskTitle" class="visually-hidden">Quick task title</label>
+                <input id="quickTaskTitle" class="control qa-title" type="text" maxlength="200" placeholder="What do you want to do?" autocomplete="off" required/>
+                <label for="quickTaskCategory" class="visually-hidden">Category</label>
+                <select id="quickTaskCategory" class="control">
+                  <option value="">No category</option>
+                  {% for cat in categories %}
+                    <option value="{{ cat.id }}">{{ cat.name }}</option>
+                  {% endfor %}
+                </select>
+                <label for="quickTaskDue" class="visually-hidden">Due date</label>
+                <input id="quickTaskDue" class="control" type="date" aria-label="Due date"/>
+                <button type="submit" class="btn-primary">+ Add Task</button>
+              </form>
+            </div>
+
+            <!-- Mid Row: Today's Tasks + Weekly Productivity -->
+            <div class="overview-mid">
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-list-todo"/></svg>
+                    Today's Tasks (<span id="todayCount">0</span>)
+                  </h2>
+                  <button type="button" class="link-btn" data-goto="tasks">
+                    View All
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-arrow-right"/></svg>
+                  </button>
+                </div>
+                <div class="today-list" id="todayTaskList" aria-live="polite"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-bar-chart"/></svg>
+                    Weekly Productivity
+                  </h2>
+                </div>
+                <div id="weeklyChartOverview"></div>
+              </div>
+            </div>
+
+            <!-- Bottom Row: Quote + Quick Actions -->
+            <div class="overview-bottom">
+              <div class="quote-card" id="quoteCard">
+                <p class="quote-text" id="quoteText">"Small consistent actions lead to big results."</p>
+                <span class="quote-author" id="quoteAuthor">— Flow 2.0 Daily Note</span>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-zap"/></svg>
+                    Quick Actions
+                  </h2>
+                </div>
+                <div class="quick-actions-grid">
+                  <button type="button" class="qa-btn" id="qaNewTask">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-plus"/></svg>
+                    Task
+                  </button>
+                  <button type="button" class="qa-btn" data-goto="calendar">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-calendar"/></svg>
+                    Event
+                  </button>
+                  <button type="button" class="qa-btn" id="qaNewNote">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-sticky-note"/></svg>
+                    Note
+                  </button>
+                  <button type="button" class="qa-btn" data-goto="analytics">
+                    <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-bar-chart"/></svg>
+                    Report
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Rail Widgets -->
+          <aside class="overview-rail" aria-label="Productivity widgets">
+            <div class="card focus-widget">
+              <div class="card-header">
+                <h2 class="card-title">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-timer"/></svg>
+                  Focus Timer
+                </h2>
+                <span class="pill pill-lavender">Pomodoro</span>
+              </div>
+              <div class="focus-ring-wrap">
+                <svg class="focus-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="flowRingGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="#f472b6"/>
+                      <stop offset="100%" stop-color="#a855f7"/>
+                    </linearGradient>
+                  </defs>
+                  <circle class="focus-ring-track" cx="60" cy="60" r="50"/>
+                  <circle class="focus-ring-progress" id="miniTimerRing" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="0"/>
+                </svg>
+                <div class="focus-ring-center">
+                  <div class="focus-time" id="miniTimerText">{{ "%02d:00"|format(prefs.focus_minutes) }}</div>
+                  <div class="focus-mode-label" id="miniTimerLabel">Focus Time</div>
+                </div>
+              </div>
+              <div class="focus-controls">
+                <button type="button" class="circle-btn pink" id="miniTimerToggle" aria-label="Start focus timer">
+                  <svg class="icon" viewBox="0 0 24 24" id="miniTimerIcon"><use href="{{ sprite }}#i-play"/></svg>
+                </button>
+                <button type="button" class="circle-btn lavender" id="miniTimerReset" aria-label="Reset focus timer">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-rotate-ccw"/></svg>
+                </button>
+              </div>
+              <img class="focus-cat-peek" src="{{ url_for('static', filename='images/focus_cat.png') }}" alt=""/>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-calendar"/></svg>
+                  Calendar
+                </h2>
+                <div class="cal-nav">
+                  <button type="button" class="icon-btn" id="miniCalPrev" aria-label="Previous month">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-chevron-left"/></svg>
+                  </button>
+                  <span class="cal-month-label" id="miniCalLabel"></span>
+                  <button type="button" class="icon-btn" id="miniCalNext" aria-label="Next month">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-chevron-right"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="mini-cal-grid" id="miniCalGrid"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">
+                  <svg class="icon" viewBox="0 0 24 24"><use href="{{ sprite }}#i-leaf"/></svg>
+                  Habits
+                </h2>
+                <button type="button" class="link-btn" data-goto="habits">
+                  View All
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-arrow-right"/></svg>
+                </button>
+              </div>
+              <div class="habit-mini-list" id="habitMiniList"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ════════════ 2. MY TASKS ════════════ -->
+      <section class="view-pane" id="view-tasks" hidden aria-label="My Tasks">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">My Tasks</h1>
+            <p class="page-subtitle">Organize tasks with categories, subtasks, recurrence, tags, and reminders.</p>
+          </div>
+          <div class="inline-form-row">
+            <a class="btn-secondary" href="/api/export/csv">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-download"/></svg>
+              CSV
+            </a>
+            <a class="btn-secondary" href="/api/export/pdf">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-download"/></svg>
+              PDF
+            </a>
+          </div>
+        </div>
+
+        <div class="card mt-2">
+          <form id="addTaskForm" class="quick-add-form">
+            <label for="newTaskTitle" class="visually-hidden">Task title</label>
+            <input id="newTaskTitle" class="control qa-title" type="text" maxlength="200" placeholder="Add a new task..." autocomplete="off" required/>
+            <label for="newTaskPriority" class="visually-hidden">Priority</label>
+            <select id="newTaskPriority" class="control">
+              <option value="high">High priority</option>
+              <option value="medium" selected>Medium priority</option>
+              <option value="low">Low priority</option>
+            </select>
+            <label for="newTaskDue" class="visually-hidden">Due date</label>
+            <input id="newTaskDue" class="control" type="date" aria-label="Due date"/>
+            <button type="submit" class="btn-primary">+ Add Task</button>
+          </form>
+        </div>
+
+        <div class="toolbar mt-3">
+          <div class="toolbar-row">
+            <div class="search-wrap">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-search"/></svg>
+              <label for="taskSearch" class="visually-hidden">Search tasks</label>
+              <input id="taskSearch" class="control search-input" type="search" placeholder="Search tasks..." autocomplete="off"/>
+            </div>
+            <label for="priorityFilter" class="visually-hidden">Filter by priority</label>
+            <select id="priorityFilter" class="control" aria-label="Filter by priority">
+              <option value="all">All priorities</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <label for="categoryFilter" class="visually-hidden">Filter by category</label>
+            <select id="categoryFilter" class="control" aria-label="Filter by category">
+              <option value="">All categories</option>
+            </select>
+            <label for="sortSelect" class="visually-hidden">Sort tasks</label>
+            <select id="sortSelect" class="control" aria-label="Sort tasks">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="due_asc">Due soonest</option>
+              <option value="due_desc">Due latest</option>
+              <option value="priority_high">Priority: High → Low</option>
+              <option value="priority_low">Priority: Low → High</option>
+              <option value="title_asc">Title: A → Z</option>
+            </select>
+          </div>
+          <div class="toolbar-row">
+            <div class="filter-pills" id="statusFilters" role="group" aria-label="Filter by status">
+              <button type="button" class="filter-pill" data-status="all" aria-pressed="true">All</button>
+              <button type="button" class="filter-pill" data-status="active" aria-pressed="false">Active</button>
+              <button type="button" class="filter-pill" data-status="done" aria-pressed="false">Done</button>
+              <button type="button" class="filter-pill" data-status="overdue" aria-pressed="false">Overdue</button>
+            </div>
+            <button type="button" class="filter-pill" id="favoriteFilterBtn" aria-pressed="false">★ Favorites</button>
+            <button type="button" class="filter-pill" id="archiveFilterBtn" aria-pressed="false">Archive</button>
+            <button type="button" class="text-action-btn" id="clearDoneBtn">Clear completed</button>
+          </div>
+        </div>
+
+        <div class="task-list" id="taskList" aria-live="polite"></div>
+      </section>
+
+      <!-- ════════════ 3. KANBAN BOARD ════════════ -->
+      <section class="view-pane" id="view-board" hidden aria-label="Kanban Board">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Kanban Board</h1>
+            <p class="page-subtitle">Drag cards between columns or use the move selector to update status.</p>
+          </div>
+          <button type="button" class="btn-primary" id="boardAddBtn">+ New Task</button>
+        </div>
+        <div class="kanban-grid" id="kanbanGrid">
+          <div class="kanban-col" data-status="todo">
+            <div class="kanban-col-head">
+              <span>To Do</span>
+              <span class="pill pill-pink" id="colCountTodo">0</span>
+            </div>
+            <div class="kanban-cards" id="colTodo"></div>
+          </div>
+          <div class="kanban-col" data-status="in_progress">
+            <div class="kanban-col-head">
+              <span>In Progress</span>
+              <span class="pill pill-lavender" id="colCountProgress">0</span>
+            </div>
+            <div class="kanban-cards" id="colProgress"></div>
+          </div>
+          <div class="kanban-col" data-status="done">
+            <div class="kanban-col-head">
+              <span>Done</span>
+              <span class="pill pill-mint" id="colCountDone">0</span>
+            </div>
+            <div class="kanban-cards" id="colDone"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ 4. CALENDAR ════════════ -->
+      <section class="view-pane" id="view-calendar" hidden aria-label="Calendar View">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Calendar</h1>
+            <p class="page-subtitle">View upcoming deadlines and add dated tasks straight to any day.</p>
+          </div>
+          <div class="cal-nav">
+            <button type="button" class="icon-btn" id="fullCalPrev" aria-label="Previous month">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-chevron-left"/></svg>
+            </button>
+            <span class="cal-month-label" id="fullCalLabel"></span>
+            <button type="button" class="icon-btn" id="fullCalNext" aria-label="Next month">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-chevron-right"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="calendar-layout">
+          <div class="card">
+            <div class="full-cal-grid" id="fullCalGrid"></div>
+          </div>
+          <div class="card">
+            <h2 class="card-title" id="selectedDayTitle">Selected Day</h2>
+            <div class="today-list mt-2" id="selectedDayTasks"></div>
+            <form id="calendarAddForm" class="modal-form mt-3">
+              <label for="calendarTaskTitle" class="visually-hidden">Task title for selected day</label>
+              <input id="calendarTaskTitle" class="control" type="text" maxlength="200" placeholder="Add task for this day..." required/>
+              <button type="submit" class="btn-primary">+ Add on this date</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ 5. HABITS ════════════ -->
+      <section class="view-pane" id="view-habits" hidden aria-label="Habit Tracker">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Habit Tracker</h1>
+            <p class="page-subtitle">Build gentle daily routines and keep your streaks glowing.</p>
+          </div>
+        </div>
+        <div class="card">
+          <form id="habitAddForm" class="inline-form-row">
+            <label for="newHabitTitle" class="visually-hidden">Habit title</label>
+            <input id="newHabitTitle" class="control flex-1" type="text" maxlength="100" placeholder="e.g., Read 20 minutes, Drink water..." required/>
+            <label for="newHabitColor" class="visually-hidden">Color</label>
+            <select id="newHabitColor" class="control">
+              <option value="pink">Baby Pink</option>
+              <option value="lavender">Lavender</option>
+              <option value="mint">Mint</option>
+              <option value="peach">Peach</option>
+              <option value="sky">Sky</option>
+              <option value="butter">Butter</option>
+            </select>
+            <button type="submit" class="btn-primary">+ Add Habit</button>
+          </form>
+        </div>
+        <div class="task-list mt-3" id="habitFullList"></div>
+      </section>
+
+      <!-- ════════════ 6. FOCUS ════════════ -->
+      <section class="view-pane" id="view-focus" hidden aria-label="Pomodoro Focus Timer">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Focus Studio</h1>
+            <p class="page-subtitle">Stay grounded with calm Pomodoro cycles saved to your history.</p>
+          </div>
+        </div>
+        <div class="focus-page-grid">
+          <div class="card focus-widget">
+            <div class="focus-modes" role="group" aria-label="Timer mode">
+              <button type="button" class="filter-pill" data-fmode="focus" aria-pressed="true">Focus</button>
+              <button type="button" class="filter-pill" data-fmode="short_break" aria-pressed="false">Short Break</button>
+              <button type="button" class="filter-pill" data-fmode="long_break" aria-pressed="false">Long Break</button>
+            </div>
+            <div class="focus-ring-wrap focus-big-ring">
+              <svg class="focus-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="focus-ring-track" cx="60" cy="60" r="50"/>
+                <circle class="focus-ring-progress" id="bigTimerRing" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="0"/>
+              </svg>
+              <div class="focus-ring-center">
+                <div class="focus-time" id="bigTimerText">{{ "%02d:00"|format(prefs.focus_minutes) }}</div>
+                <div class="focus-mode-label" id="bigTimerLabel">Focus Time</div>
+              </div>
+            </div>
+            <div class="modal-field mt-2">
+              <label for="focusTaskSelect">Working on (optional)</label>
+              <select id="focusTaskSelect" class="control">
+                <option value="">General focus session</option>
+              </select>
+            </div>
+            <div class="focus-controls mt-3">
+              <button type="button" class="btn-primary" id="bigTimerToggle">Start Session</button>
+              <button type="button" class="btn-secondary" id="bigTimerReset">Reset</button>
+              <button type="button" class="btn-secondary" id="bigTimerComplete">Log Now</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">Focus Summary</h2>
+            <div class="kpi-grid mt-2">
+              <div class="kpi-card">
+                <div>
+                  <div class="kpi-label">Today</div>
+                  <div class="kpi-value" id="focusTodayMin">0m</div>
+                </div>
+              </div>
+              <div class="kpi-card">
+                <div>
+                  <div class="kpi-label">This Week</div>
+                  <div class="kpi-value" id="focusWeekMin">0m</div>
+                </div>
+              </div>
+            </div>
+            <h3 class="card-title mt-3">Recent Sessions</h3>
+            <div class="today-list mt-2" id="focusSessionList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ 7. ANALYTICS ════════════ -->
+      <section class="view-pane" id="view-analytics" hidden aria-label="Productivity Analytics">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Analytics</h1>
+            <p class="page-subtitle">Real insights from your tasks, focus sessions, habits, and daily mood.</p>
+          </div>
+          <div class="inline-form-row">
+            <a class="btn-secondary" href="/api/export/csv">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-download"/></svg>
+              Export CSV
+            </a>
+            <a class="btn-primary" href="/api/export/pdf">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-download"/></svg>
+              Export PDF
+            </a>
+          </div>
+        </div>
+
+        <div class="analytics-grid">
+          <div class="card">
+            <h2 class="card-title">Weekly Completions</h2>
+            <div class="mt-2" id="weeklyChartAnalytics"></div>
+          </div>
+          <div class="card">
+            <h2 class="card-title">By Category</h2>
+            <div class="mt-2" id="categoryBreakdown"></div>
+          </div>
+          <div class="card">
+            <h2 class="card-title">Priority Breakdown &amp; Upcoming</h2>
+            <div class="mt-2" id="priorityBreakdown"></div>
+            <div class="today-list mt-3" id="upcomingList"></div>
+          </div>
+          <div class="card">
+            <h2 class="card-title">Daily Mood Check-in</h2>
+            <p class="page-subtitle mt-2">How are you feeling today?</p>
+            <div class="mood-options mt-2" id="moodOptions">
+              <button type="button" class="mood-btn" data-mood="happy" aria-pressed="false">😊 Happy</button>
+              <button type="button" class="mood-btn" data-mood="calm" aria-pressed="false">🌸 Calm</button>
+              <button type="button" class="mood-btn" data-mood="neutral" aria-pressed="false">😌 Neutral</button>
+              <button type="button" class="mood-btn" data-mood="tired" aria-pressed="false">😴 Tired</button>
+              <button type="button" class="mood-btn" data-mood="stressed" aria-pressed="false">🌧 Stressed</button>
+            </div>
+            <form id="moodForm" class="inline-form-row">
+              <label for="moodNoteInput" class="visually-hidden">Mood note</label>
+              <input id="moodNoteInput" class="control flex-1" type="text" maxlength="200" placeholder="Optional quick reflection..."/>
+              <button type="submit" class="btn-secondary">Save Mood</button>
+            </form>
+            <div class="today-list mt-2" id="moodHistoryList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ 8. NOTES ════════════ -->
+      <section class="view-pane" id="view-notes" hidden aria-label="Notes">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Notes</h1>
+            <p class="page-subtitle">Capture ideas, checklists, and gentle reminders in pastel cards.</p>
+          </div>
+          <button type="button" class="btn-primary" id="newNoteBtn">+ New Note</button>
+        </div>
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-search"/></svg>
+            <label for="notesSearch" class="visually-hidden">Search notes</label>
+            <input id="notesSearch" class="control search-input" type="search" placeholder="Search notes..."/>
+          </div>
+        </div>
+        <div class="notes-grid" id="notesGrid"></div>
+      </section>
+
+      <!-- ════════════ 9. HISTORY ════════════ -->
+      <section class="view-pane" id="view-history" hidden aria-label="Activity History">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Activity History</h1>
+            <p class="page-subtitle">A complete log of every task change in your workspace.</p>
+          </div>
+        </div>
+        <div class="hist-stat-grid">
+          <div class="kpi-card"><div><div class="kpi-label">Total</div><div class="kpi-value" id="hsTotal">0</div></div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Created</div><div class="kpi-value" id="hsCreated">0</div></div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Completed</div><div class="kpi-value" id="hsCompleted">0</div></div></div>
+          <div class="kpi-card"><div><div class="kpi-label">Deleted</div><div class="kpi-value" id="hsDeleted">0</div></div></div>
+        </div>
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><use href="{{ sprite }}#i-search"/></svg>
+            <label for="historySearch" class="visually-hidden">Search activity</label>
+            <input id="historySearch" class="control search-input" type="search" placeholder="Search activity..."/>
+          </div>
+          <div class="toolbar-row">
+            <div class="filter-pills" id="historyFilters" role="group" aria-label="Filter history">
+              <button type="button" class="filter-pill" data-action="all" aria-pressed="true">All</button>
+              <button type="button" class="filter-pill" data-action="created" aria-pressed="false">Created</button>
+              <button type="button" class="filter-pill" data-action="updated" aria-pressed="false">Updated</button>
+              <button type="button" class="filter-pill" data-action="completed" aria-pressed="false">Completed</button>
+              <button type="button" class="filter-pill" data-action="reopened" aria-pressed="false">Reopened</button>
+              <button type="button" class="filter-pill" data-action="moved" aria-pressed="false">Moved</button>
+              <button type="button" class="filter-pill" data-action="deleted" aria-pressed="false">Deleted</button>
+            </div>
+            <button type="button" class="text-action-btn" id="clearHistoryBtn">Clear history</button>
+          </div>
+        </div>
+        <div class="timeline" id="historyView" aria-live="polite"></div>
+      </section>
+
+      <!-- ════════════ 10. SETTINGS ════════════ -->
+      <section class="view-pane" id="view-settings" hidden aria-label="Settings">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Settings</h1>
+            <p class="page-subtitle">Personalize theme, Pomodoro timing, categories, and tags.</p>
+          </div>
+        </div>
+        <div class="settings-grid">
+          <div class="card">
+            <h2 class="card-title">Appearance &amp; Timer</h2>
+            <form id="prefsForm" class="modal-form mt-2">
+              <div class="modal-field">
+                <label for="prefTheme">Theme Preference</label>
+                <select id="prefTheme" class="control">
+                  <option value="system">Follow system</option>
+                  <option value="light">Pastel Pink Light</option>
+                  <option value="dark">Deep Plum Dark</option>
+                </select>
+              </div>
+              <div class="modal-row">
+                <div class="modal-field">
+                  <label for="prefFocusMin">Focus (min)</label>
+                  <input id="prefFocusMin" class="control" type="number" min="5" max="120" value="{{ prefs.focus_minutes }}"/>
+                </div>
+                <div class="modal-field">
+                  <label for="prefShortMin">Short break (min)</label>
+                  <input id="prefShortMin" class="control" type="number" min="1" max="30" value="{{ prefs.short_break_minutes }}"/>
+                </div>
+              </div>
+              <div class="modal-field">
+                <label for="prefLongMin">Long break (min)</label>
+                <input id="prefLongMin" class="control" type="number" min="5" max="60" value="{{ prefs.long_break_minutes }}"/>
+              </div>
+              <div class="checkbox-row">
+                <input id="prefAnimations" type="checkbox" {% if prefs.animations_enabled %}checked{% endif %}/>
+                <label for="prefAnimations">Enable cute animations &amp; sparkles</label>
+              </div>
+              <div class="checkbox-row">
+                <input id="prefQuote" type="checkbox" {% if prefs.daily_quote_enabled %}checked{% endif %}/>
+                <label for="prefQuote">Show daily quote card on Overview</label>
+              </div>
+              <button type="submit" class="btn-primary">Save Preferences</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">Categories</h2>
+            <form id="catAddForm" class="inline-form-row mt-2">
+              <label for="newCatName" class="visually-hidden">Category name</label>
+              <input id="newCatName" class="control flex-1" type="text" maxlength="40" placeholder="New category..." required/>
+              <label for="newCatColor" class="visually-hidden">Category color</label>
+              <select id="newCatColor" class="control">
+                <option value="pink">Pink</option>
+                <option value="lavender">Lavender</option>
+                <option value="mint">Mint</option>
+                <option value="peach">Peach</option>
+                <option value="sky">Sky</option>
+                <option value="butter">Butter</option>
+              </select>
+              <button type="submit" class="btn-secondary">Add</button>
+            </form>
+            <div class="today-list mt-2" id="settingsCatList"></div>
+
+            <h2 class="card-title mt-3">Tags</h2>
+            <form id="tagAddForm" class="inline-form-row mt-2">
+              <label for="newTagName" class="visually-hidden">Tag name</label>
+              <input id="newTagName" class="control flex-1" type="text" maxlength="30" placeholder="New tag..." required/>
+              <button type="submit" class="btn-secondary">Add</button>
+            </form>
+            <div class="filter-pills mt-2" id="settingsTagList"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Native Modal Dialog: Edit Task -->
+<dialog id="editDialog" class="modal" closedby="any" aria-labelledby="editDialogTitle">
+  <h1 id="editDialogTitle" class="modal-title">Edit task</h1>
+  <p class="modal-desc">Update details, category, recurrence, reminder, or notes.</p>
+  <form id="editForm" class="modal-form">
+    <div class="modal-field">
+      <label for="editTitle">Task title</label>
+      <input id="editTitle" class="control" type="text" maxlength="200" required autofocus/>
+    </div>
+    <div class="modal-row">
+      <div class="modal-field">
+        <label for="editPriority">Priority</label>
+        <select id="editPriority" class="control">
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+      <div class="modal-field">
+        <label for="editStatus">Board status</label>
+        <select id="editStatus" class="control">
+          <option value="todo">To Do</option>
+          <option value="in_progress">In Progress</option>
+          <option value="done">Done</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-row">
+      <div class="modal-field">
+        <label for="editCategory">Category</label>
+        <select id="editCategory" class="control">
+          <option value="">No category</option>
+        </select>
+      </div>
+      <div class="modal-field">
+        <label for="editDueDate">Due date</label>
+        <input id="editDueDate" class="control" type="date"/>
+      </div>
+    </div>
+    <div class="modal-row">
+      <div class="modal-field">
+        <label for="editRecurrence">Repeat</label>
+        <select id="editRecurrence" class="control">
+          <option value="none">Does not repeat</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </div>
+      <div class="modal-field">
+        <label for="editReminder">Reminder</label>
+        <input id="editReminder" class="control" type="datetime-local"/>
+      </div>
+    </div>
+    <div class="modal-field">
+      <label for="editNotes">Notes</label>
+      <textarea id="editNotes" class="control" rows="2" maxlength="2000" placeholder="Optional details..."></textarea>
+    </div>
+    <div class="modal-field">
+      <label>Tags</label>
+      <div class="filter-pills" id="editTagsList"></div>
+    </div>
+    <div id="editError" class="modal-error" role="alert"></div>
+    <div class="modal-actions">
+      <button type="button" id="editCancelBtn" class="btn-secondary">Cancel</button>
+      <button type="submit" id="editSaveBtn" class="btn-primary">Save changes</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Native Modal Dialog: Create / Edit Note -->
+<dialog id="noteDialog" class="modal" closedby="any" aria-labelledby="noteDialogTitle">
+  <h1 id="noteDialogTitle" class="modal-title">New Note</h1>
+  <form id="noteForm" class="modal-form">
+    <div class="modal-field">
+      <label for="noteTitle">Title</label>
+      <input id="noteTitle" class="control" type="text" maxlength="140" required autofocus/>
+    </div>
+    <div class="modal-field">
+      <label for="noteColor">Card color</label>
+      <select id="noteColor" class="control">
+        <option value="pink">Baby Pink</option>
+        <option value="lavender" selected>Soft Lavender</option>
+        <option value="mint">Pastel Mint</option>
+        <option value="peach">Soft Peach</option>
+        <option value="sky">Sky Blue</option>
+        <option value="butter">Warm Butter</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <label for="noteContent">Content</label>
+      <textarea id="noteContent" class="control" rows="5" maxlength="10000" placeholder="Write your thoughts..."></textarea>
+    </div>
+    <div id="noteError" class="modal-error" role="alert"></div>
+    <div class="modal-actions">
+      <button type="button" id="noteCancelBtn" class="btn-secondary">Cancel</button>
+      <button type="submit" class="btn-primary">Save Note</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Native Modal Dialog: Global Search (Cmd+K) -->
+<dialog id="searchDialog" class="modal" closedby="any" aria-labelledby="searchDialogTitle">
+  <h1 id="searchDialogTitle" class="modal-title">Search Flow 2.0</h1>
+  <div class="modal-field">
+    <label for="globalSearchInput" class="visually-hidden">Search query</label>
+    <input id="globalSearchInput" class="control" type="search" placeholder="Search tasks, notes, habits, or tags..." autofocus/>
+  </div>
+  <div class="search-results" id="globalSearchResults"></div>
+  <div class="modal-actions mt-2">
+    <button type="button" id="searchCloseBtn" class="btn-secondary">Close</button>
+  </div>
+</dialog>
+
+<!-- Native Modal Dialog: Confirm Destructive Action -->
+<dialog id="confirmDialog" class="modal" closedby="any" aria-labelledby="confirmTitle">
+  <h1 id="confirmTitle" class="modal-title">Confirm action</h1>
+  <p id="confirmDesc" class="modal-desc"></p>
+  <form method="dialog" class="modal-actions">
+    <button value="cancel" class="btn-secondary" autofocus>Cancel</button>
+    <button type="button" id="confirmOkBtn" class="btn-danger">Confirm</button>
+  </form>
+</dialog>
+
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+{% endblock %}
